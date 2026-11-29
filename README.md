@@ -1,95 +1,147 @@
-# Scout Ahead
+# Mars Rover Route Planner
 
-**Know the ground before you walk.** A Marswalk planner for the boxwork ridges of Mount Sharp, Gale Crater. A robotic scout checks the ground ahead of the astronaut and pins what it finds on the map.
+**Pick two points on Mars. Get three routes for NASA's Curiosity rover, and the one to take.**
 
-[**Live demo**](https://lorenzodemarni.github.io/mars-scout/) · [**30-second video**](https://lorenzodemarni.github.io/mars-scout/demo.mp4) · NASA Space Apps Challenge 2026, "Interplanetary Survival Guide: Martian Map"
+The planner works on Mount Sharp in Gale Crater, where Curiosity is driving right now. It plans from NASA's 1 m orbital elevation data, runs entirely in the browser, and is checked against where the real rover drove.
 
-[![The Scout Ahead map: the scouted route on Mount Sharp, with the scout's report for Stop A](docs/img/hero.jpg)](https://lorenzodemarni.github.io/mars-scout/)
+[**Open the planner**](https://lorenzodemarni.github.io/mars-scout/)
 
-> The scout is a replay of a real Curiosity drive (sols 4600–4893, 2025–2026). It is not a live feed.
+[![The planner: three routes between two points on Mount Sharp, with Curiosity's real path for comparison](docs/img/screenshot.jpg)](https://lorenzodemarni.github.io/mars-scout/)
+
+## What it does
+
+1. **Click a start and a destination** anywhere in a 4 × 4 km area of Mount Sharp.
+2. **Three routes appear**, each with its distance, steepest tilt and driving time:
+   - **Fastest:** the shortest drivable path.
+   - **Safest:** low tilt, away from drop-offs.
+   - **Smoothest:** avoids rough ground that wears the wheels.
+3. **It recommends one, in plain words.** For example: *"Take Safest. Safest adds 100 m (+11%) but tops out at 12° instead of 25°, and skips 290 m of slopes above 15°."*
+
+You can drag the pins, replay real Curiosity drives, follow the height and tilt along a route, and open 242 of Curiosity's camera stops to see the ground measured in 3D through its own stereo cameras: every rock over 20 cm outlined with its height in centimetres.
 
 ## How it works
 
-![One Curiosity photo three ways: raw, classified by the AI model with candidate paths, and checked by the edge detector](docs/img/pipeline.jpg)
+### 1. Map the ground from orbit
 
-1. **Plan from orbit.** NASA's 1 m HiRISE elevation model marks steep ground and drop-offs around the walk, and rates every leg of the route.
-2. **Send a scout.** At each of 60 rover stops the scout looks at up to four navigation camera photos: ahead, right, behind and left.
-3. **Check the ground twice.** A segmentation model trained on NASA's AI4Mars labels classifies each photo into soil, bedrock, sand and big rock. A separate edge check with no machine learning finds rock shadows and smooth ground. If the two disagree, the stop is never marked clear.
-4. **Pick a path.** Seven candidate paths are scored in each photo by the share of sand and rock they cross. The safest is drawn in green and the others in red.
-5. **Brief the astronaut.** Each stop shows a go / go with care / no go verdict, the time to walk back, the weather Curiosity measured on that sol, slope, and radiation dose so far.
+NASA's Mars Reconnaissance Orbiter photographed this area in stereo, and USGS turned the pairs into a 1 m elevation model. `planner/` reads a 4 × 4 km window of it (16 million points) and splits it into a million 4 m cells, about one rover footprint each. Every cell is judged on a 6 m patch of ground around it:
 
-![Steep ground and drop-offs from orbit, in yellow and red, around the scouted route](docs/img/hazards.jpg)
+| Measure | How | Why it matters |
+|---|---|---|
+| **Tilt** | slope of the best-fit plane through the patch | the angle the rover's body would sit at |
+| **Roughness** | RMS height of the ground around that plane | bumpy ground wears the wheels |
+| **Ledges** | biggest jump between neighbouring 1 m points, with the plane's tilt removed | steps the wheels can't climb |
 
-## Results
+A cell is **blocked** if it is steeper than 25° or has a ledge of about 0.65 m. Curiosity was built to survive a 45° tilt and to climb 65 cm obstacles, so these limits keep a margin. Every cell also stores its distance to the nearest blocked cell. Blocked ground (red) is the flanks of buttes and ridges; Curiosity's real path (white) threads between them:
 
-| | |
+![Hazard map of the 4 x 4 km area: blocked ground in red, steep ground in amber, Curiosity's real path in white](docs/img/costmap.jpg)
+
+### 2. Plan three ways
+
+The browser runs an A* search three times over the million cells (`docs/js/planner.js`), in a web worker so the page never freezes:
+- Moves go in **16 directions** (the 8 neighbours plus "knight" moves), so routes run straight instead of zigzagging.
+- A move can't clip the corner of a blocked cell.
+- Each route style uses a different cost per metre, which is what makes the routes differ. Fastest counts distance only, Safest charges extra for tilt and for ground near drop-offs, and Smoothest charges extra for roughness.
+- Snapping to drivable ground and detecting unreachable destinations are both instant, because open regions are labelled in advance.
+
+Planning all three routes takes about 40 ms.
+
+### 3. Check it against the real rover
+
+Curiosity drove through this area between sols 3808 and 5073. Its recorded positions and tilt let the map be tested against reality:
+
+| Check | Result |
 |---|---|
-| Route | 1.14 km, about 38 minutes at 0.5 m/s |
-| Scout stops | 60 (23 clear, 37 go with care) |
-| Photos analysed | 197 |
-| Model pixel accuracy | 92.3% on the AI4Mars expert test set (`test_min1`, 322 images) |
-| Model mean IoU | 0.67 (soil 0.91, bedrock 0.81, sand 0.86, big rock 0.11) |
-| Orbital elevation vs Curiosity's own | within 0.4 m at all 60 stops |
+| Curiosity positions on ground this map rates drivable (within one 4 m cell) | **345 of 346** (the exception is on the map's edge) |
+| Slope from orbit vs the tilt Curiosity measured on the ground | correlation **0.56**, **3°** apart on average |
+| Curiosity's typical pace here, used for driving time | **24 m** per driving sol (median of 335 sols) |
 
-## NASA data used
+Curiosity's own route isn't treated as the right answer, because it detours for science stops. Across **677** real drives of 0.8–2 km, the planner's routes are a median **72–78%** of the length Curiosity drove. The app still shows the real path next to the planned routes, and says which route follows it most closely.
 
-| Data | Source |
+### 4. Look through the rover's own eyes (stereo vision, no machine learning)
+
+Orbit can't see rocks smaller than about a metre, so real rovers also check the ground with their cameras, and Curiosity's own hazard avoidance does it with stereo vision. Its mast carries two navigation cameras 42 cm apart that take each photo at the same instant. At 242 of its stops, `planner/rover_eye.py` turns that pair into a 3D map of the ground:
+
+![The four steps at one stop: the left and right photos, depth from matching them, height above the ground, and the rocks found with their heights and the ground coloured by slope](docs/img/rovers-eye.jpg)
+
+1. **Line the photos up.** NASA publishes a calibrated camera model for every photo (CAHVOR: centre, axis, image vectors and lens distortion). `planner/stereo.py` re-projects both photos onto one shared, distortion-free camera, so the same spot sits on the same row in both.
+2. **Match every pixel** with OpenCV's semi-global block matching. How far a pixel shifts between the two photos gives its distance (distance = focal length × 42 cm ÷ shift), and from that a 3D point.
+3. **Level the points** with the rover's tilt sensor (its roll, pitch and heading), so "up" is really up.
+4. **Find the ground under everything** (`planner/ground.py`). On a 25 cm grid, take the lower heights in each cell, use a morphological opening to remove bumps narrower than 2 m (rocks), then fit a small tilted plane around every cell. That gives the ground surface and its slope.
+5. **Measure rocks.** Connected patches standing more than 20 cm above that ground, with measured ground beneath them, are rocks; their height is measured in centimetres. Rocks over 40 cm, close to the height of Curiosity's 50 cm wheels, count as obstacles. The rover's own body is masked using its known shape.
+6. **Explain it.** The app shows each step as a tab (photos, depth, height, hazards), with a one-line verdict such as *"Drive with care. 5 rocks over 20 cm within 10 m; the tallest is 43 cm, 6.3 m away."*
+
+**Checks.** The two photos line up to a median of **0.0 px** across all 242 pairs. The ground slope measured by the cameras agrees with the orbital elevation model at the same spot:
+
+| Check (241 stops) | Result |
 |---|---|
-| Terrain labels for training and testing | [AI4Mars](https://data.nasa.gov/dataset/ai4mars-a-dataset-for-terrain-aware-autonomous-driving-on-mars) (NASA JPL), via the Hugging Face mirror [`hassanjbara/AI4MARS`](https://huggingface.co/datasets/hassanjbara/AI4MARS) |
-| Rover stops | [Curiosity waypoints](https://mars.nasa.gov/mmgis-maps/MSL/Layers/json/MSL_waypoints.json) (NASA/JPL-Caltech) |
-| Scout photos | [Curiosity raw images](https://mars.nasa.gov/msl/multimedia/raw-images/), left navigation camera |
-| Basemap | MRO HiRISE and CTX mosaics of Gale Crater, tiles from [Mars Trek](https://trek.nasa.gov/mars/) |
-| Elevation | [MSL Gale merged DEM, 1 m](https://astrogeology.usgs.gov/search/map/mars_msl_gale_merged_dem_1m_v3), from MRO HiRISE stereo (USGS Astrogeology) |
-| Weather | Curiosity REMS, from the [`mars.nasa.gov` weather feed](https://mars.nasa.gov/rss/api/?feed=weather&category=msl&feedtype=json) |
-| Radiation | Curiosity RAD surface average (Hassler et al., Science, 2014) |
+| Uphill direction, cameras vs orbit | the same (median cosine **0.99**) |
+| Slope, cameras vs orbit | correlation **0.82**, **1.5°** apart on average |
+
+The same test settled which way NASA's roll and pitch angles turn: levelled the other way, the cameras' uphill direction points opposite to orbit's.
+
+The tests prove the geometry on known answers:
+- the rectification is checked against NASA's real camera models;
+- a ray-traced synthetic scene must give back a 30 cm rock as 30 ± 6 cm at the right distance, and a 12° slope as 12°.
 
 ## Limits
 
-- The scout is a replay. Photos, positions and weather are Curiosity's, recorded in 2025–2026.
-- Terrain labels are model predictions. The model misses most big rocks (IoU 0.11), which is why the edge check runs alongside it.
-- The edge check has not been scored against labels. It can mistake a shadowed bedrock step for a rock.
-- Path picking is 2D, in the photo. There is no depth or 3D, and the chosen path is not placed on the map; the re-route bend on the map is illustrative.
-- Walking speed (0.5 m/s) and the slope limits (15° caution, 25° avoid) are our assumptions, not NASA limits.
-- Slope from orbit agrees only moderately with rover tilt on the ground (correlation 0.41), so it is a guide to steep areas, not an exact value.
-- Radiation is a long-term average from Curiosity RAD (0.67 mSv/day), not a live reading. There are no solar storm alerts.
-- NASA's weather feed contains a few suspicious readings. They are shown as published, with a note.
+- Rocks smaller than about a metre are invisible from orbit; the stereo views only cover Curiosity's own stops.
+- Stereo depth gets coarser with distance, so rocks are measured within 10 m and slopes within 15 m. Smooth sand, the sky and ground only one camera sees give no match and stay unmeasured.
+- Rock heights have not been checked against hand-measured rocks, only against synthetic scenes.
+- The 25° and 15° limits and the ledge height are assumptions, chosen from Curiosity's published capabilities.
+- Slope from orbit only moderately matches the tilt measured on the ground (correlation 0.56).
+- Driving time is an estimate from Curiosity's median pace here. Rovers don't drive every sol.
+- This is a portfolio project, not a NASA tool.
+
+## Data
+
+| Data | Source |
+|---|---|
+| Elevation | [MSL Gale DEM mosaic, 1 m](https://astrogeology.usgs.gov/search/map/mars_msl_gale_merged_dem_1m_v3), from HiRISE stereo (USGS Astrogeology) |
+| Basemap | HiRISE and CTX mosaics via [NASA Mars Trek](https://trek.nasa.gov/mars/) |
+| Rover positions and tilt | [Curiosity waypoints](https://mars.nasa.gov/mmgis-maps/MSL/Layers/json/MSL_waypoints.json) (NASA/JPL-Caltech) |
+| Stereo photos and camera models | [Curiosity raw images](https://mars.nasa.gov/msl/multimedia/raw-images/), left and right navigation cameras, with their CAHVOR models |
+
+## Run it yourself
+
+The site is static: serve `docs/` with any web server.
+
+```bash
+python3 -m http.server 8765 --directory docs   # then open http://localhost:8765
+```
+
+To rebuild the data, you need [uv](https://docs.astral.sh/uv/) and Python 3.12:
+
+```bash
+uv sync
+uv run python planner/fetch_curiosity.py   # Curiosity's route, stereo photo pairs and camera models (NASA), ~20 min
+uv run python planner/fetch_terrain.py     # 4 x 4 km of the 1 m elevation model (USGS), read over HTTP
+uv run python planner/build_costmap.py     # cost layers, hazard overlay, checks against Curiosity
+node planner/presets.mjs                   # compare with Curiosity's drives, pick the example drives
+uv run python planner/rover_eye.py         # stereo depth, rocks and slopes at every camera stop, ~5 min
+```
+
+## Tests
+
+```bash
+uv run pytest                                # terrain layers, stereo geometry and rock measuring on known answers
+node --test tests/planner.test.mjs           # planner, including A* vs brute-force Dijkstra on 300 random maps
+node tools/check.mjs http://127.0.0.1:8765/  # the whole app in headless Chrome: clicks, drags, phone layout
+```
+
+GitHub Actions runs all three on every push.
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `model/` | Prepare AI4Mars, train and evaluate the terrain model |
-| `scout/` | Download the drive, run the scout, build the route and terrain hazards |
-| `docs/` | The static map page served by GitHub Pages |
-| `docs/data/` | JSON and images the page reads, all generated by `scout/` |
+| `docs/` | The web app (GitHub Pages): `js/planner.js` is the A* planner, `js/worker.js` runs it, `js/app.js` is the interface |
+| `docs/data/` | Terrain grid, hazard overlay, Curiosity's path, example drives and rover's-eye views, all generated by `planner/` |
+| `planner/` | Data pipeline: downloads, orbital cost layers (`terrain.py`), stereo geometry (`stereo.py`), rocks and slopes (`ground.py`) |
+| `tests/`, `tools/` | Unit tests and the end-to-end browser check |
 
-## Run it yourself
+## History
 
-Needs [uv](https://docs.astral.sh/uv/), Python 3.12 and a GPU with about 8 GB of memory for training.
+This started as **Scout Ahead**, my NASA Space Apps Challenge 2026 entry: a walking planner for astronauts that replayed one of Curiosity's drives and labelled its photos with a terrain segmentation model. Version 2 rebuilds it as a rover route planner: you choose the points, the planner works over the whole area, and the results are checked against the real rover. The segmentation model, trained on crowd-labelled photos from early in the mission, didn't transfer to the terrain here, so it was replaced by stereo geometry, which measures rocks in centimetres and can be checked.
 
-```bash
-uv sync
-
-# 1. Model (about 35 minutes on an RTX 2070 SUPER)
-uv run hf download hassanjbara/AI4MARS --repo-type dataset --local-dir data/ai4mars
-uv run python model/prepare_data.py
-uv run python model/train.py
-uv run python model/evaluate.py
-cp checkpoints/test_results.json docs/data/model.json
-
-# 2. Scout
-uv run python scout/fetch_drive.py      # photos and stops from NASA
-uv run python scout/run_scout.py        # model + edge check + path picking
-uv run python scout/build_route.py      # route, weather, radiation
-uv run python scout/fetch_dem.py        # elevation window from the HiRISE DEM
-uv run python scout/terrain_hazards.py  # slope and drop-off overlay
-
-# 3. View
-python3 -m http.server 8765 --directory docs
-```
-
-Built with Python, PyTorch, segmentation-models-pytorch, OpenCV, rasterio and Leaflet.
-
-## AI use
-
-This project was built with AI coding assistance, under the author's direction. No AI-generated images are used: every photo is NASA's.
+Built with Python, NumPy, OpenCV, rasterio, Leaflet and plain JavaScript. Built with AI coding assistance, under the author's direction. No AI-generated images are used; every photo is NASA's.

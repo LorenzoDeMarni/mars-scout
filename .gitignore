@@ -13,3 +13,6 @@ checkpoints/
 slides/
 submission/
 docs/*.pptx
+
+# screenshots from tools/check.mjs
+check-out/

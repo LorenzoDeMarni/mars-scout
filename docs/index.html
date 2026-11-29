@@ -1,242 +1,166 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Scout Ahead: Marswalk planner</title>
-<meta name="description" content="A Marswalk planner for Mount Sharp, Gale Crater. A robotic scout checks the ground ahead of the astronaut, using NASA data.">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="style.css">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mars Rover Route Planner · Mount Sharp</title>
+<meta name="description" content="Pick two points on Mount Sharp, Mars, and get three routes for NASA's Curiosity rover, planned from 1 m orbital elevation data.">
+<meta property="og:title" content="Mars Rover Route Planner">
+<meta property="og:description" content="Pick two points on Mount Sharp, Mars, and get three routes for NASA's Curiosity rover, planned from 1 m orbital elevation data.">
+<meta property="og:image" content="img/preview.jpg">
+<meta name="theme-color" content="#0b0b0c">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%23e8743b'/%3E%3Ccircle cx='11' cy='12' r='3' fill='%23b4532a'/%3E%3Ccircle cx='20' cy='20' r='4' fill='%23b4532a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<header>
-  <div class="brand">
-    <h1>Scout Ahead</h1>
-    <p class="sub">Marswalk planner · boxwork ridges, Mount Sharp, Gale Crater</p>
-  </div>
-  <div class="headline" aria-label="Walk summary">
-    <div><b id="stat-distance">–</b><span>route</span></div>
-    <div><b id="stat-time">–</b><span>walking (est.)</span></div>
-    <div><b id="stat-pins">–</b><span>scout stops</span></div>
-    <div><b id="stat-photos">–</b><span>NASA photos checked</span></div>
-    <div><b id="stat-acc">–</b><span>model accuracy</span></div>
-  </div>
-  <div class="actions">
-    <span class="replay" title="The scout is a replay of a real Curiosity drive. Terrain labels are model predictions and times are estimates.">
-      Replay of Curiosity, <span id="sol-range"></span></span>
-    <button id="btn-tour" class="primary">▶ 30-second tour</button>
-  </div>
-</header>
+<div class="app">
+  <div id="map" class="map" role="application" aria-label="Map of Mount Sharp, Mars. Click to set the start, then the destination."></div>
 
-<main>
-  <div id="mapwrap">
-    <div id="map" aria-label="Map of the walk area"></div>
-    <div id="caption" hidden>
-      <p id="caption-text"></p>
-      <div class="caption-row">
-        <span id="caption-count"></span>
-        <span>
-          <button id="tour-back">Back</button>
-          <button id="tour-next" class="primary">Next</button>
-          <button id="tour-end">End tour</button>
-        </span>
+  <aside class="panel" aria-label="Route planner">
+    <header class="brand">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <div>
+        <h1>Mars Rover Route Planner</h1>
+        <p class="where">Mount Sharp, Gale Crater, Mars</p>
       </div>
-      <div id="caption-progress"><i></i></div>
-    </div>
+    </header>
 
-    <div id="timeline">
-      <div class="tl-buttons">
-        <button id="tl-prev" title="Previous stop (left arrow)" aria-label="Previous stop">◀</button>
-        <button id="tl-play" class="primary" title="Play the whole walk" aria-label="Play the walk">▶</button>
-        <button id="tl-next" title="Next stop (right arrow)" aria-label="Next stop">▶▶</button>
+    <p class="intro">Pick a start and a destination. The planner finds <strong>three routes</strong> for NASA's Curiosity rover from 1 m orbital elevation data, and tells you which one to take.</p>
+
+    <div class="hint" id="hint" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span>Loading 16 million elevation points…</div>
+
+    <section class="routes" id="routes" aria-label="Planned routes"></section>
+    <p class="verdict" id="verdict" hidden></p>
+
+    <section class="block profile" id="profile-block" hidden>
+      <h2>Height and tilt · <span id="profile-name"></span></h2>
+      <div class="profile-wrap">
+        <canvas id="profile" aria-label="Elevation profile of the selected route"></canvas>
+        <div class="profile-tip" id="profile-tip" hidden></div>
       </div>
-      <div class="tl-main">
-        <div class="tl-row"><span class="tl-name">Scout</span><div id="tl-scout" class="tl-strip"></div></div>
-        <div class="tl-row"><span class="tl-name">Orbit</span><div id="tl-orbit" class="tl-strip thin"></div></div>
-        <p id="tl-label"></p>
+      <div class="key"><span class="sw ok"></span>Under 15°<span class="sw care"></span>15–25°, drive with care</div>
+    </section>
+
+    <section class="block drives">
+      <h2>Try a real Curiosity drive</h2>
+      <div class="chips" id="presets"></div>
+      <p class="compare" id="compare" hidden></p>
+      <p class="tip">The white dots on Curiosity's path are camera stops. Click one to see the ground in 3D through the rover's own eyes.</p>
+    </section>
+
+    <section class="block eye" id="eye" hidden aria-label="Rover's-eye view">
+      <div class="eye-head">
+        <h2>Rover's-eye view · <span id="eye-sol"></span></h2>
+        <button type="button" class="x" id="eye-close" aria-label="Close the rover's-eye view">×</button>
       </div>
-    </div>
-  </div>
+      <p class="eye-verdict" id="eye-verdict"></p>
+      <div class="eye-img" id="eye-img">
+        <img id="eye-photo" alt="">
+        <img id="eye-overlay" alt="" class="overlay" hidden>
+        <svg id="eye-rocks" viewBox="0 0 1000 1000" aria-hidden="true"></svg>
+        <figure class="inset" id="eye-inset" hidden><img id="eye-right" alt=""><figcaption>Right camera</figcaption></figure>
+      </div>
+      <div class="tabs" role="tablist" aria-label="How the rover sees it">
+        <button type="button" role="tab" data-step="photo"><b>1</b> Photos</button>
+        <button type="button" role="tab" data-step="depth"><b>2</b> Depth</button>
+        <button type="button" role="tab" data-step="height"><b>3</b> Height</button>
+        <button type="button" role="tab" data-step="hazards"><b>4</b> Hazards</button>
+      </div>
+      <p class="eye-cap" id="eye-cap" aria-live="polite"></p>
+      <ul class="rock-list" id="eye-list"></ul>
+      <p class="small" id="eye-links"></p>
+    </section>
 
-  <aside>
-    <nav class="ptabs" role="tablist">
-      <button data-tab="scout" class="on">Scout report</button>
-      <button data-tab="env">Environment</button>
-      <button data-tab="about">How it works</button>
-    </nav>
+    <section class="block layers" aria-label="Map layers">
+      <label class="toggle"><input type="checkbox" id="show-hazards" checked><span></span>Hazard map</label>
+      <label class="toggle"><input type="checkbox" id="show-curiosity" checked><span></span>Curiosity's path and camera stops</label>
+      <div class="legend legend-inline" aria-hidden="true">
+        <div><span class="lg block-red"></span>Blocked: steeper than 25° or a ledge</div>
+        <div><span class="lg block-amber"></span>Steep: 15–25°</div>
+        <div><span class="lg line-white"></span>Curiosity's real path</div>
+        <div><span class="lg dot-white"></span>Rover's-eye view (tap it)</div>
+      </div>
+    </section>
 
-    <div id="tab-scout" class="tab">
-      <section id="pin">
-        <div class="pin-head">
-          <h2 id="pin-title">Loading…</h2>
-          <span id="pin-status" class="badge"></span>
-        </div>
-        <p id="pin-science" class="science" hidden></p>
-        <div id="verdict" class="verdict">
-          <strong id="verdict-word"></strong>
-          <p id="pin-verdict"></p>
-        </div>
-
-        <h3>Look around</h3>
-        <div class="tabs dirs" id="dirs"></div>
-        <p class="small" id="dir-note"></p>
-
-        <div class="tabs" id="views">
-          <button data-view="paths" class="on">Scout's path</button>
-          <button data-view="edge">Edge check</button>
-          <button data-view="photo">Photo</button>
-        </div>
-        <img id="pin-image" alt="">
-        <ul class="legend classes" id="image-legend"></ul>
-
-        <h3>Two independent checks</h3>
-        <div class="checks">
-          <div><label>AI terrain model</label><b id="chk-model">–</b><span>sand or big rock in view</span></div>
-          <div><label>Edge check (no AI)</label><b id="chk-edge">–</b><span>rock shadows outlined</span></div>
-        </div>
-        <p id="chk-agree" class="agree"></p>
-        <ul id="edge-notes" class="notes"></ul>
-
-        <h3>Ground in view (model)</h3>
-        <div id="ground-bar" class="bar"></div>
-        <p id="ground-text" class="small"></p>
-
-        <h3 id="safety-head">Safety at this point</h3>
-        <div class="stats two" id="safety-tiles"></div>
-        <details><summary>All readings at this stop</summary><dl id="safety"></dl></details>
-        <p class="small"><a id="pin-source" target="_blank" rel="noopener">Original NASA photo</a>
-          · <span id="pin-conf"></span></p>
-      </section>
-    </div>
-
-    <div id="tab-env" class="tab" hidden>
-      <section id="environment">
-        <h2>Environment on the walk</h2>
-        <div class="stats two">
-          <div><span id="env-air">–</span><label>air temperature range</label></div>
-          <div><span id="env-ground">–</span><label>ground temperature range</label></div>
-          <div><span id="env-pressure">–</span><label>air pressure</label></div>
-          <div><span id="env-daylight">–</span><label>daylight per sol</label></div>
-        </div>
-        <p class="small" id="env-sky"></p>
-
-        <h3>Air temperature by sol (Curiosity REMS)</h3>
-        <ul class="legend">
-          <li><i class="swatch" style="background:#d95926"></i>Daily high</li>
-          <li><i class="swatch" style="background:#3987e5"></i>Daily low</li>
-        </ul>
-        <div id="chart-temp"></div>
-        <details><summary>Table</summary><div class="table-wrap"><table id="table-temp"></table></div></details>
-        <p class="small">Readings are shown as NASA publishes them. A few sols report air lows near −100 °C, colder
-          than the ground reading for the same sol, and one sol reports a high of −59 °C. These may be sensor
-          or partial-day artefacts, so read the chart for the overall range, not single sols.</p>
-
-        <h3>Elevation along the route</h3>
-        <div id="chart-elev"></div>
-        <p class="small" id="elev-text"></p>
-
-        <h3>Steep ground and drop-offs (from orbit)</h3>
-        <div class="stats two">
-          <div><span id="terr-caution">–</span><label>of the area is caution slope</label></div>
-          <div><span id="terr-avoid">–</span><label>of the area is avoid slope or drop-off</label></div>
-          <div><span id="terr-legs">–</span><label>route legs: gentle / caution / avoid</label></div>
-          <div><span id="terr-max">–</span><label>steepest slope in the area</label></div>
-        </div>
-        <p class="small" id="terr-text"></p>
-        <p class="small" id="terr-valid"></p>
-
-        <h3>Radiation</h3>
-        <div class="stats two">
-          <div><span id="rad-day">–</span><label>per day on the surface</label></div>
-          <div><span id="rad-eva">–</span><label>per 8-hour Marswalk</label></div>
-          <div><span id="rad-walk">–</span><label>for this walk</label></div>
-          <div><span id="rad-earth">–</span><label>Earth's natural background</label></div>
-        </div>
-        <p class="small" id="rad-text"></p>
-      </section>
-    </div>
-
-    <div id="tab-about" class="tab" hidden>
-      <section>
-        <h2>How it works</h2>
-        <ol class="steps">
-          <li><b>Plan from orbit.</b> NASA's 1 m elevation model marks steep ground and drop-offs before anyone sets out.</li>
-          <li><b>Send the scout.</b> At each stop it photographs the ground in up to four directions. Here the scout is a replay of Curiosity's real drive.</li>
-          <li><b>Check twice.</b> An AI model trained on NASA's AI4Mars labels classifies the terrain. A separate edge check with no AI looks for rock shadows and smooth sand.</li>
-          <li><b>Pick a path.</b> Seven candidate paths are scored in each photo. The safest is green. If the two checks disagree, the stop is never marked clear.</li>
-          <li><b>Brief the astronaut.</b> Each stop shows the time to walk back, the weather Curiosity measured there, slope and radiation dose.</li>
-        </ol>
-        <button id="btn-intro" class="ghost">Show the welcome screen again</button>
-      </section>
-
-      <section>
-        <h2>Model report card</h2>
-        <p class="small">Scored on NASA's expert-labeled AI4Mars test set (322 images the model never saw in training,
-          labeled pixels only).</p>
-        <div class="stats two">
-          <div><span id="m-acc">–</span><label>pixel accuracy</label></div>
-          <div><span id="m-miou">–</span><label>mean IoU over 4 classes</label></div>
-        </div>
-        <h3>Overlap with expert labels, by class (IoU)</h3>
-        <div id="m-bars" class="hbars"></div>
-        <p class="small" id="m-note"></p>
-      </section>
-
-      <section id="limits">
-        <h2>Limits</h2>
-        <ul id="assumptions"></ul>
-        <ul>
-          <li>The edge check finds rocks by their shadows and smooth ground by its lack of texture. It has
-            not been scored against labels. It can mistake a shadowed step in bedrock for a rock, and it
-            misses rocks that cast no shadow.</li>
-          <li>The model only judges ground within about 30 m. Dimmed areas of each photo are ignored:
-            the distance, the sky, and rover hardware (which the model recognises itself).</li>
-          <li>Pin colour is the view ahead, toward the next stop, or the safest other view where that photo is unusable.</li>
-        </ul>
-        <h2>NASA data</h2>
-        <ul>
-          <li>Basemap: MRO HiRISE Curiosity roving site mosaic and MRO CTX Gale Crater mosaic, via Mars Trek</li>
-          <li>Photos and positions: Curiosity navigation cameras and waypoints (NASA/JPL-Caltech)</li>
-          <li>Elevation: MSL Gale DEM mosaic, 1 m, from MRO HiRISE stereo (USGS Astrogeology / NASA PDS)</li>
-          <li>Terrain model training data: AI4Mars (NASA JPL)</li>
-          <li>Weather: Curiosity REMS · Radiation: Curiosity RAD</li>
-        </ul>
-        <p class="small" id="traverse-note"></p>
-        <p class="small">Code:
-          <a href="https://github.com/LorenzoDeMarni/mars-scout" target="_blank" rel="noopener">github.com/LorenzoDeMarni/mars-scout</a>.
-          Built with AI coding assistance.</p>
-      </section>
-    </div>
+    <footer class="foot">
+      <button type="button" class="link" id="open-how">How it works</button>
+      <span aria-hidden="true">·</span>
+      <a href="https://github.com/LorenzoDeMarni/mars-scout">Code on GitHub</a>
+      <span aria-hidden="true">·</span>
+      <span>Data: NASA/JPL-Caltech, USGS</span>
+    </footer>
   </aside>
-</main>
 
-<div id="intro" hidden>
-  <div class="intro-card" role="dialog" aria-labelledby="intro-title">
-    <p class="kicker">NASA Space Apps 2026 · Interplanetary Survival Guide: Martian Map</p>
-    <h2 id="intro-title">Before an astronaut walks on Mars, a scout checks the ground.</h2>
-    <p class="lead">Scout Ahead plans a <span id="intro-km">1 km</span> Marswalk across the boxwork ridges of Mount Sharp.
-      A robot goes first, looks around at every stop and reports what is safe.</p>
-    <div class="intro-steps">
-      <figure><img id="intro-img1" alt="Curiosity navigation camera photo of the ground">
-        <figcaption><b>1. Look.</b> The scout photographs the ground. These are real Curiosity photos.</figcaption></figure>
-      <figure><img id="intro-img2" alt="The same photo with terrain colours and candidate paths">
-        <figcaption><b>2. Classify.</b> An AI model trained on NASA's AI4Mars data colours the terrain and picks the safest path.</figcaption></figure>
-      <figure><img id="intro-img3" alt="The same photo with rock shadows outlined">
-        <figcaption><b>3. Double-check.</b> A second method with no AI outlines rocks. If they disagree, the stop is never "clear".</figcaption></figure>
-    </div>
-    <p class="lead small-lead">The map adds steep ground and drop-offs from orbit, weather from Curiosity's own
-      station, radiation dose and the time to walk back.</p>
-    <div class="intro-actions">
-      <button id="intro-tour" class="primary big">▶ Take the 30-second tour</button>
-      <button id="intro-explore" class="ghost big">Explore the map</button>
-    </div>
-    <p class="honest"><b>Replay, not live.</b> The scout replays a real Curiosity drive (2025–2026). Terrain labels are
-      model predictions, and walking times are estimates.</p>
+  <div class="legend" aria-hidden="true">
+    <div><span class="lg block-red"></span>Blocked: steeper than 25° or a ledge</div>
+    <div><span class="lg block-amber"></span>Steep: 15–25°</div>
+    <div><span class="lg line-white"></span>Curiosity's real path</div>
+    <div><span class="lg dot-white"></span>Rover's-eye view (click it)</div>
   </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 </div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="charts.js"></script>
-<script src="app.js"></script>
+<dialog id="how" aria-labelledby="how-title">
+  <form method="dialog" class="how-close"><button aria-label="Close">×</button></form>
+  <h2 id="how-title">How it works</h2>
+  <ol class="steps">
+    <li>
+      <h3>Map the ground from orbit</h3>
+      <p>NASA's Mars Reconnaissance Orbiter photographed this area in stereo, and USGS turned the pairs into a 1 m elevation map. The planner splits a 4 × 4 km window into a million 4 m cells, about one rover footprint each, and measures three things in every cell:</p>
+      <ul>
+        <li><strong>Tilt</strong>: the slope the rover's body would sit at.</li>
+        <li><strong>Roughness</strong>: how bumpy the ground is, which wears the wheels.</li>
+        <li><strong>Ledges</strong>: sudden steps the wheels can't climb.</li>
+      </ul>
+      <p>Ground steeper than <span data-meta="limit">25°</span> or with a ledge of about 0.65 m is blocked. Curiosity was built to survive a 45° tilt and can climb 65 cm obstacles, so these limits keep a safety margin.</p>
+    </li>
+    <li>
+      <h3>Plan three ways</h3>
+      <p>An A* search runs three times over the million cells, in 16 directions, each time with a different idea of what a "cost" is:</p>
+      <ul>
+        <li><strong class="c-fastest">Fastest</strong>: distance only.</li>
+        <li><strong class="c-safest">Safest</strong>: steep ground and ground near drop-offs cost extra.</li>
+        <li><strong class="c-smoothest">Smoothest</strong>: rough, rocky ground costs extra.</li>
+      </ul>
+      <p>It all runs in your browser.</p>
+    </li>
+    <li>
+      <h3>Check it against the real rover</h3>
+      <p>Curiosity drove through this area between sols <span data-meta="sol-first">3808</span> and <span data-meta="sol-last">5073</span>. Of its <span data-meta="waypoints">346</span> recorded positions here, <span data-meta="near">345</span> are on ground this map rates drivable (within 4 m, the size of one cell), so the hazard map doesn't rule out ground the real rover crossed. The slope measured from orbit tracks the tilt Curiosity measured on the ground (correlation <span data-meta="r">0.56</span>, about <span data-meta="mae">3°</span> apart on average).</p>
+      <p>Curiosity's own path is shaped by science stops, not just safety, so it isn't treated as the one right answer. It's drawn on the map for comparison.</p>
+    </li>
+    <li>
+      <h3>Look through the rover's own eyes</h3>
+      <p>Orbit can't see rocks smaller than about a metre, so real rovers also check the ground with their cameras. Curiosity's mast carries two navigation cameras 42 cm apart that take each photo at the same instant, like a pair of eyes. At <span data-meta="stops">100</span> of its stops the planner uses that pair to measure the ground in 3D, with no machine learning:</p>
+      <ul>
+        <li><strong>Line the photos up</strong> with NASA's calibrated camera models, so the same spot sits on the same row in both. Matched features land a median <span data-meta="rows">0 px</span> apart vertically.</li>
+        <li><strong>Match every pixel</strong> between the two (semi-global block matching). How far it shifts gives its distance.</li>
+        <li><strong>Level the 3D points</strong> with the rover's tilt sensor, then estimate the ground under everything. Patches standing more than 20 cm above it are rocks, measured in centimetres.</li>
+        <li><strong>Colour the ground by slope</strong>, using the same limits as the orbital planner.</li>
+      </ul>
+      <p>Check: the slope of the ground measured by the cameras agrees with the slope measured from orbit at the same spot (correlation <span data-meta="eye-r">0.0</span> across <span data-meta="eye-n">0</span> stops, about <span data-meta="eye-mae">0°</span> apart on average).</p>
+    </li>
+  </ol>
+  <h3>Limits</h3>
+  <ul class="limits">
+    <li>From orbit, rocks smaller than about a metre are invisible; the rover's-eye views only cover Curiosity's own stops.</li>
+    <li>Stereo depth gets coarser with distance, so rocks are measured within 10 m and slopes within 15 m. Sand, smooth ground and the sky give no match and stay unmeasured.</li>
+    <li>The 25° and 15° limits and the ledge height are our assumptions, chosen from Curiosity's published capabilities.</li>
+    <li>Drive time uses Curiosity's median of <span data-meta="rate">24 m</span> per driving sol in this area. Rovers don't drive every sol.</li>
+    <li>This is a portfolio project, not a NASA tool.</li>
+  </ul>
+  <h3>Data</h3>
+  <ul class="limits">
+    <li>Elevation: <a href="https://astrogeology.usgs.gov/search/map/mars_msl_gale_merged_dem_1m_v3">MSL Gale DEM mosaic, 1 m</a> (HiRISE stereo, USGS Astrogeology)</li>
+    <li>Basemap: HiRISE and CTX mosaics via <a href="https://trek.nasa.gov/mars/">NASA Mars Trek</a></li>
+    <li>Rover positions and tilt: <a href="https://mars.nasa.gov/mmgis-maps/MSL/Layers/json/MSL_waypoints.json">Curiosity waypoints</a> (NASA/JPL-Caltech)</li>
+    <li>Stereo photos and camera models: <a href="https://mars.nasa.gov/msl/multimedia/raw-images/">Curiosity raw images</a>, navigation cameras (NASA/JPL-Caltech)</li>
+  </ul>
+</dialog>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script type="module" src="js/app.js"></script>
 </body>
 </html>

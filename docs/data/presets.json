@@ -1,0 +1,74 @@
+{
+ "nearM": 20,
+ "drives": 677,
+ "summary": {
+  "fastest": {
+   "medianShareWithin20m": 0.326,
+   "medianMeanGapM": 36.7,
+   "medianLengthVsCuriosity": 0.717
+  },
+  "safest": {
+   "medianShareWithin20m": 0.262,
+   "medianMeanGapM": 46.8,
+   "medianLengthVsCuriosity": 0.775
+  },
+  "smoothest": {
+   "medianShareWithin20m": 0.381,
+   "medianMeanGapM": 37.8,
+   "medianLengthVsCuriosity": 0.733
+  }
+ },
+ "presets": [
+  {
+   "label": "Sol 4382 → 4500",
+   "solFrom": 4382,
+   "solTo": 4500,
+   "from": 162,
+   "to": 202,
+   "a": [
+    -4.7832901,
+    137.4003046
+   ],
+   "b": [
+    -4.7935475,
+    137.3895749
+   ],
+   "curiosityM": 1069,
+   "curiosityMaxTilt": 14.69
+  },
+  {
+   "label": "Sol 3944 → 4282",
+   "solFrom": 3944,
+   "solTo": 4282,
+   "from": 48,
+   "to": 123,
+   "a": [
+    -4.7749223,
+    137.4030039
+   ],
+   "b": [
+    -4.7872716,
+    137.4090773
+   ],
+   "curiosityM": 1079,
+   "curiosityMaxTilt": 19.45
+  },
+  {
+   "label": "Sol 4512 → 4598",
+   "solFrom": 4512,
+   "solTo": 4598,
+   "from": 207,
+   "to": 239,
+   "a": [
+    -4.7950321,
+    137.3882252
+   ],
+   "b": [
+    -4.8040072,
+    137.3797224
+   ],
+   "curiosityM": 824,
+   "curiosityMaxTilt": 15.83
+  }
+ ]
+}
